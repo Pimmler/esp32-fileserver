@@ -12,7 +12,7 @@
 #include <time.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
-
+void addNotification(String type, String message);
 #include "config.h"
 #include "auth.h"
 #include "file_ops.h"
@@ -1059,7 +1059,9 @@ void checkSD() {
             // Read stored CRC
             String storedCrc = "";
             File cf = SD_MMC.open(checkCrcPath, FILE_READ);
-            if (cf) { storedCrc = cf.readString().trim(); cf.close(); }
+            if (cf) { storedCrc = String tempStr = cf.readString();
+tempStr.trim();
+storedCrc = tempStr; // Oder String storedCrc = tempStr; cf.close(); }
             // Compute current CRC
             String computedCrc = getFileCRC32(checkPath);
             if (storedCrc.length() > 0 && computedCrc.length() > 0 && storedCrc != computedCrc) {
@@ -1480,7 +1482,7 @@ void handleListFiles() {
   int count = 0;
   int fc = 0, dc = 0;
   File file;
-  while (file = dir.openNextFile() && count < 200) {
+  in while ((file = dir.openNextFile()) && count < 200) {
     String fn = String(file.name());
     int sl = fn.lastIndexOf('/');
     String name = (sl >= 0) ? fn.substring(sl+1) : fn;
@@ -1691,7 +1693,9 @@ void handleDownload() {
     if (SD_MMC.exists(crcPath)) {
       File cf = SD_MMC.open(crcPath, FILE_READ);
       if (cf) {
-        String storedCrc = cf.readString().trim();
+        String storedCrc = String tempStr = cf.readString();
+tempStr.trim();
+storedCrc = tempStr; // Oder String storedCrc = tempStr;
         cf.close();
         if (storedCrc.length() > 0) {
           webServer.sendHeader("X-CRC32", storedCrc);
