@@ -6136,7 +6136,7 @@ void handleImageThumb() {
 // ============== PDF TEXT EXTRACTION ==============
 // Minimal PDF text extractor: reads stream content between 'stream' and 'endstream'
 // extracts text from BT...ET blocks. Handles basic FlateDecode (zlib) decompression.
-#include <zlib.h>
+// #include <zlib.h>
 
 void handlePdfPreview() {
   String u, lvl;
