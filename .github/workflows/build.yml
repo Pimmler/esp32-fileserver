@@ -46,17 +46,19 @@ jobs:
           cat << 'PYEOF' > fix.py
           import re, os
 
-          def remove_second_function(text, func_name):
-              matches = list(re.finditer(r'void\s+' + func_name + r'\s*\([^)]*\)\s*\{', text))
+          def remove_duplicate_function(text, func_name):
+              matches = list(re.finditer(r'(?:void|int|bool|String|float)\s+' + func_name + r'\s*\([^)]*\)\s*\{', text))
               if len(matches) > 1:
-                  start = matches[1].start()
-                  brace_count = 0
-                  for i in range(start, len(text)):
-                      if text[i] == '{': brace_count += 1
-                      elif text[i] == '}':
-                          brace_count -= 1
-                          if brace_count == 0:
-                              return text[:start] + text[i+1:]
+                  for m in reversed(matches[1:]):
+                      start = m.start()
+                      brace_count = 0
+                      for i in range(start, len(text)):
+                          if text[i] == '{': brace_count += 1
+                          elif text[i] == '}':
+                              brace_count -= 1
+                              if brace_count == 0:
+                                  text = text[:start] + text[i+1:]
+                                  break
               return text
 
           def fix_file(filename, replacements, prepend=""):
@@ -79,9 +81,10 @@ jobs:
               '.fileTime()': '.getLastWrite()',
               'min(100, (consecutiveErrors * 15) + min(40, totalErrors * 2))': 'min(100, (int)(consecutiveErrors * 15) + min(40, (int)(totalErrors * 2)))',
               'while (file = dir.openNextFile() && count < 200)': 'while ((file = dir.openNextFile()) && count < 200)',
-              'storedCrc = cf.readString().trim();': 'String temp = cf.readString(); temp.trim(); storedCrc = temp;',
-              'String storedCrc = cf.readString().trim();': 'String tempCrc = cf.readString(); tempCrc.trim(); String storedCrc = tempCrc;',
-              '#include "web_ui.h"': '#include "web_ui.h"\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);'
+              'String storedCrc = cf.readString().trim();': 'String storedCrc = cf.readString(); storedCrc.trim();',
+              'storedCrc = cf.readString().trim();': 'storedCrc = cf.readString(); storedCrc.trim();',
+              'int contentLen = webServer.contentLength();': 'int contentLen = webServer.client().contentLength();',
+              '#include "web_ui.h"': '#include "web_ui.h"\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nstruct EndpointMetric;'
           })
 
           # 2. Fix auth.h
@@ -97,10 +100,11 @@ jobs:
               '.fileTime()': '.getLastWrite()',
               'SD_MMC.begin(SD_CS)': 'SD_MMC.begin("/sdcard", true)',
               'SD.begin(SD_CS)': 'SD_MMC.begin("/sdcard", true)'
-          }, "#include <functional>\nbool sdRetry(std::function<bool()> op, int maxRetries = 3, int baseDelayMs = 10);\nvoid broadcastLogEvent(String action, String path, String username);\n")
+          }, "#include <functional>\nbool sdRetry(std::function<bool()> op, int maxRetries, int baseDelayMs);\nvoid broadcastLogEvent(String action, String path, String username);\n")
           
           with open('file_ops.h', 'r') as f: c = f.read()
-          c = remove_second_function(c, 'collectFiles')
+          c = remove_duplicate_function(c, 'collectFiles')
+          c = remove_duplicate_function(c, 'autoCleanTrash')
           with open('file_ops.h', 'w') as f: f.write(c)
           
           # 4. Fix web_ui.h
