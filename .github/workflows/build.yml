@@ -11,7 +11,7 @@ jobs:
     steps:
       - name: Download original Source
         run: |
-          git clone --depth 1 https://github.com/CyberXcyborg/ESP32-File-Server.git src
+          git clone --depth 1 https://github.com/CyberXcyborg/ESP32-File-Server.git esp32-fileserver
           
       - name: Install Arduino CLI
         run: |
@@ -28,14 +28,21 @@ jobs:
           arduino-cli lib install "SimpleFTPServer"
           arduino-cli lib install "ArduinoJson"
 
-      - name: Fetch libraries from original repo
+      - name: Fetch miniz library
         run: |
-          mkdir -p ~/Arduino/libraries
-          cp -r src/lib/* ~/Arduino/libraries/ || true
+          git clone --depth 1 https://github.com/richgel999/miniz.git /tmp/miniz
+          cp /tmp/miniz/miniz.c /tmp/miniz/miniz.h esp32-fileserver/
+          cp /tmp/miniz/miniz_zip.c /tmp/miniz/miniz_zip.h esp32-fileserver/
+          cp /tmp/miniz/miniz_tdef.c /tmp/miniz/miniz_tdef.h esp32-fileserver/
+          cp /tmp/miniz/miniz_tinfl.c /tmp/miniz/miniz_tinfl.h esp32-fileserver/
+          cp /tmp/miniz/miniz_common.h esp32-fileserver/
+          echo "#ifndef MINIZ_EXPORT" > esp32-fileserver/miniz_export.h
+          echo "#define MINIZ_EXPORT" >> esp32-fileserver/miniz_export.h
+          echo "#endif" >> esp32-fileserver/miniz_export.h
 
       - name: Auto-Patch Source for T-Dongle
         run: |
-          cd src
+          cd esp32-fileserver
           python3 -c "
           import re, os
           files = ['ESP32_File_Server.ino', 'auth.h', 'file_ops.h', 'web_ui.h', 'config.h']
@@ -44,6 +51,9 @@ jobs:
               with open(file, 'r', encoding='utf-8', errors='ignore') as f: c = f.read()
               c = re.sub(r'^/usr/bin/bash.*?\n', '', c, flags=re.MULTILINE)
               c = c.replace('#include <SD.h>', '#include <SD_MMC.h>')
+              c = c.replace('#include <miniz.h>', '#include \"miniz.h\"')
+              c = c.replace('#include <miniz_zip.h>', '#include \"miniz_zip.h\"')
+              c = c.replace('#include <zlib.h>', '// #include <zlib.h>')
               c = c.replace('SD_MMC.begin(SD_CS)', 'SD_MMC.begin(\"/sdcard\", true)')
               c = c.replace('SD.begin(SD_CS)', 'SD_MMC.begin(\"/sdcard\", true)')
               c = c.replace('.fileTime()', '.getLastWrite()')
@@ -68,15 +78,15 @@ jobs:
               c = parts[0] + 'int autoCleanTrash(int maxAgeDays) {' + parts[1] + parts[2].split('}', 1)[1]
           with open('file_ops.h', 'w') as f: f.write(c)
           "
+          # Jetzt benennen wir die Hauptdatei passend zum Ordner um
+          mv ESP32_File_Server.ino esp32-fileserver.ino
 
       - name: Build Sketch
         run: |
-          cd src
-          cp ESP32_File_Server.ino esp32-fileserver.ino
-          arduino-cli compile --fqbn esp32:esp32:esp32s3:PartitionScheme=app3M_fat9M_16MB,FlashSize=16M,PSRAM=disabled --output-dir build esp32-fileserver.ino
+          arduino-cli compile --fqbn esp32:esp32:esp32s3:PartitionScheme=app3M_fat9M_16MB,FlashSize=16M,PSRAM=disabled --output-dir esp32-fileserver/build esp32-fileserver
           
       - name: Upload Firmware
         uses: actions/upload-artifact@v4
         with:
           name: Firmware-Bin
-          path: src/build/*.bin
+          path: esp32-fileserver/build/*.bin
