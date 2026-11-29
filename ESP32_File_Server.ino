@@ -12,12 +12,12 @@
 #include <time.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
-
+#define SD SD_MMC
 #include "config.h"
 #include "auth.h"
 #include "file_ops.h"
 #include "web_ui.h"
-#define SD SD_MMC
+
 
 WebServer webServer(webServerPort);
 WebSocketsServer webSocket(81); // WebSocket on port 81
@@ -7462,7 +7462,7 @@ void handleTempCleanup() {
       int sl = fn.lastIndexOf('/');
       String name = (sl >= 0) ? fn.substring(sl+1) : fn;
       if (!f.isDirectory()) {
-        if (name.endsWith(".tmp") || name.endsWith(".lock") || name.endsWith(".bak.tmp)) {
+        if (name.endsWith(".tmp") || name.endsWith(".lock") || name.endsWith(".bak.tmp")) {
           uint64_t sz = f.size();
           f.close();
           if (SD_MMC.remove(fn)) { cleaned++; bytesFreed += sz; }
