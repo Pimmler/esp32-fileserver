@@ -147,7 +147,7 @@ void setupAuthentication() {
     if (dir && dir.isDirectory()) {
       File f;
       while (f = dir.openNextFile()) {
-        if (!f.isDirectory() && f.fileTime() > cutoff) {
+        if (!f.isDirectory() && f.getLastWrite() > cutoff) {
           // Item is valid, ensure parent dir exists for restore
           String orig = String(f.name());
           orig.replace(TRASH_FOLDER, "");
