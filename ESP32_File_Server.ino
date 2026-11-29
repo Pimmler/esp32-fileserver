@@ -4,6 +4,7 @@
 #include <SimpleFTPServer.h>
 #include <ESPmDNS.h>
 #include <SD_MMC.h>
+#define SD SD_MMC
 #include <SPI.h>
 #include <FS.h>
 #include <ArduinoJson.h>
@@ -11,7 +12,7 @@
 #include <time.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
-#define SD SD_MMC
+
 #include "config.h"
 #include "auth.h"
 #include "file_ops.h"
