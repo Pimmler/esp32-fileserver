@@ -9,8 +9,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      
+      - name: Download original Source
+        run: |
+          git clone --depth 1 https://github.com/CyberXcyborg/ESP32-File-Server.git src
+          
       - name: Install Arduino CLI
         run: |
           curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | sh
@@ -25,69 +27,51 @@ jobs:
           arduino-cli lib install "WebSockets"
           arduino-cli lib install "SimpleFTPServer"
           arduino-cli lib install "ArduinoJson"
-          
-      - name: Fetch miniz library
-        run: |
-          git clone --depth 1 https://github.com/richgel999/miniz.git /tmp/miniz
-          cp /tmp/miniz/miniz.c /tmp/miniz/miniz.h .
-          cp /tmp/miniz/miniz_zip.c /tmp/miniz/miniz_zip.h .
-          cp /tmp/miniz/miniz_tdef.c /tmp/miniz/miniz_tdef.h .
-          cp /tmp/miniz/miniz_tinfl.c /tmp/miniz/miniz_tinfl.h .
-          cp /tmp/miniz/miniz_common.h .
-          echo "#ifndef MINIZ_EXPORT" > miniz_export.h
-          echo "#define MINIZ_EXPORT" >> miniz_export.h
-          echo "#endif" >> miniz_export.h
 
-      - name: Auto-Fix Code Issues
+      - name: Fetch libraries from original repo
         run: |
+          mkdir -p ~/Arduino/libraries
+          cp -r src/lib/* ~/Arduino/libraries/ || true
+
+      - name: Auto-Patch Source for T-Dongle
+        run: |
+          cd src
           python3 -c "
-          import re
-          import os
-          
-          # 1. Fix web_ui.h Bash Warning
-          with open('web_ui.h', 'r') as f: content = f.read()
-          content = re.sub(r'^/usr/bin/bash.*?\n', '', content, flags=re.MULTILINE)
-          with open('web_ui.h', 'w') as f: f.write(content)
-          
-          # 2. Fix auth.h
-          with open('auth.h', 'r') as f: content = f.read()
-          content = content.replace('String generateCsrfForSession(String token);', 'void generateCsrfForSession(String token);')
-          with open('auth.h', 'w') as f: f.write(content)
-          
-          # 3. Fix file_ops.h
-          with open('file_ops.h', 'r') as f: content = f.read()
-          content = re.sub(r'^/usr/bin/bash.*?\n', '', content, flags=re.MULTILINE)
-          content = content.replace('.fileTime()', '.getLastWrite()')
-          content = content.replace('SD_MMC.begin(SD_CS)', 'SD_MMC.begin(\"/sdcard\", true)')
-          # Fix sdRetry default arguments
-          content = content.replace('bool sdRetry(std::function<bool()> op, int maxRetries, int baseDelayMs);', 'bool sdRetry(std::function<bool()> op, int maxRetries = 3, int baseDelayMs = 10);')
-          # Remove duplicate autoCleanTrash
-          parts = content.split('int autoCleanTrash(int maxAgeDays) {')
+          import re, os
+          files = ['ESP32_File_Server.ino', 'auth.h', 'file_ops.h', 'web_ui.h', 'config.h']
+          for file in files:
+              if not os.path.exists(file): continue
+              with open(file, 'r', encoding='utf-8', errors='ignore') as f: c = f.read()
+              c = re.sub(r'^/usr/bin/bash.*?\n', '', c, flags=re.MULTILINE)
+              c = c.replace('#include <SD.h>', '#include <SD_MMC.h>')
+              c = c.replace('SD_MMC.begin(SD_CS)', 'SD_MMC.begin(\"/sdcard\", true)')
+              c = c.replace('SD.begin(SD_CS)', 'SD_MMC.begin(\"/sdcard\", true)')
+              c = c.replace('.fileTime()', '.getLastWrite()')
+              c = c.replace('storedCrc = cf.readString().trim();', 'String temp = cf.readString(); temp.trim(); storedCrc = temp;')
+              c = c.replace('String storedCrc = cf.readString().trim();', 'String tempCrc = cf.readString(); tempCrc.trim(); String storedCrc = tempCrc;')
+              c = c.replace('min(100, (consecutiveErrors * 15) + min(40, totalErrors * 2))', 'min(100, (int)(consecutiveErrors * 15) + min(40, (int)(totalErrors * 2)))')
+              c = c.replace('while (file = dir.openNextFile() && count < 200)', 'while ((file = dir.openNextFile()) && count < 200)')
+              c = c.replace('String generateCsrfForSession(String token);', 'void generateCsrfForSession(String token);')
+              c = c.replace('bool sdRetry(std::function<bool()> op, int maxRetries, int baseDelayMs);', 'bool sdRetry(std::function<bool()> op, int maxRetries = 3, int baseDelayMs = 10);')
+              with open(file, 'w', encoding='utf-8') as f: f.write(c)
+
+          with open('ESP32_File_Server.ino', 'r') as f: c = f.read()
+          if '#define SD SD_MMC' not in c:
+              c = c.replace('#include <SD_MMC.h>', '#include <SD_MMC.h>\n#define SD SD_MMC')
+          if 'void addNotification' not in c:
+              c = c.replace('#include \"web_ui.h\"', '#include \"web_ui.h\"\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nvoid broadcastLogEvent(String action, String path, String username);')
+          with open('ESP32_File_Server.ino', 'w') as f: f.write(c)
+
+          with open('file_ops.h', 'r') as f: c = f.read()
+          parts = c.split('int autoCleanTrash(int maxAgeDays) {')
           if len(parts) > 2:
-              content = parts[0] + 'int autoCleanTrash(int maxAgeDays) {' + parts[1] + parts[2].split('}', 1)[1]
-          with open('file_ops.h', 'w') as f: f.write(content)
-          
-          # 4. Fix main .ino file
-          with open('ESP32_File_Server.ino', 'r') as f: content = f.read()
-          content = re.sub(r'^/usr/bin/bash.*?\n', '', content, flags=re.MULTILINE)
-          content = content.replace('.fileTime()', '.getLastWrite()')
-          content = content.replace('SD_MMC.begin(SD_CS)', 'SD_MMC.begin(\"/sdcard\", true)')
-          content = content.replace('min(100, (consecutiveErrors * 15) + min(40, totalErrors * 2))', 'min(100, (int)(consecutiveErrors * 15) + min(40, (int)(totalErrors * 2)))')
-          content = content.replace('while (file = dir.openNextFile() && count < 200)', 'while ((file = dir.openNextFile()) && count < 200)')
-          
-          # Fix readString().trim() void issue
-          content = content.replace('storedCrc = cf.readString().trim();', 'String temp = cf.readString(); temp.trim(); storedCrc = temp;')
-          content = content.replace('String storedCrc = cf.readString().trim();', 'String tempCrc = cf.readString(); tempCrc.trim(); String storedCrc = tempCrc;')
-          
-          # Add missing forward declarations
-          if 'void addNotification' not in content:
-              content = content.replace('#include \"web_ui.h\"', '#include \"web_ui.h\"\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);')
-          
-          with open('ESP32_File_Server.ino', 'w') as f: f.write(content)
+              c = parts[0] + 'int autoCleanTrash(int maxAgeDays) {' + parts[1] + parts[2].split('}', 1)[1]
+          with open('file_ops.h', 'w') as f: f.write(c)
           "
-          
+
       - name: Build Sketch
         run: |
+          cd src
           cp ESP32_File_Server.ino esp32-fileserver.ino
           arduino-cli compile --fqbn esp32:esp32:esp32s3:PartitionScheme=app3M_fat9M_16MB,FlashSize=16M,PSRAM=disabled --output-dir build esp32-fileserver.ino
           
@@ -95,4 +79,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Firmware-Bin
-          path: build/*.bin
+          path: src/build/*.bin
