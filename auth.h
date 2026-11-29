@@ -7,7 +7,7 @@
 
 void createDefaultUsersFile();
 bool createDirRecursive(String path);
-String generateCsrfForSession(String token);
+void generateCsrfForSession(String token);
 bool authenticateApiKey(WebServer &server, String &username, String &userLevel);
 
 // Session structure
