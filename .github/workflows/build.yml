@@ -33,7 +33,10 @@ jobs:
           cp /tmp/miniz/miniz_zip.c /tmp/miniz/miniz_zip.h .
           cp /tmp/miniz/miniz_tdef.c /tmp/miniz/miniz_tdef.h .
           cp /tmp/miniz/miniz_tinfl.c /tmp/miniz/miniz_tinfl.h .
-          cp /tmp/miniz/miniz_common.h /tmp/miniz/miniz_export.h .
+          cp /tmp/miniz/miniz_common.h .
+          echo "#ifndef MINIZ_EXPORT" > miniz_export.h
+          echo "#define MINIZ_EXPORT" >> miniz_export.h
+          echo "#endif" >> miniz_export.h
           
       - name: Build Sketch
         run: |
