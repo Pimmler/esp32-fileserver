@@ -74,7 +74,8 @@ jobs:
           # === 2. file_ops.h ===
           if os.path.exists("file_ops.h"):
               with open("file_ops.h", "r", encoding="utf-8", errors="ignore") as f: c = f.read()
-              c = re.sub(r'^/usr/bin/bash.*?\n', '', c, flags=re.MULTILINE)
+              c = re.sub(r'^/usr/bin/bash.*$', '', c, flags=re.MULTILINE)
+              
               new_init = '''bool initSDCard() {
                 SD_MMC.setPins(SD_MMC_CLK, SD_MMC_CMD, SD_MMC_D0, SD_MMC_D1, SD_MMC_D2, SD_MMC_D3);
                 if (!SD_MMC.begin("/sdcard", false)) {
@@ -85,6 +86,8 @@ jobs:
                 return true;
               }'''
               c = re.sub(r'bool initSDCard\(\)\s*\{[^}]*SPI\.begin[^}]*return true;\s*\}', new_init, c, flags=re.DOTALL)
+              c = re.sub(r'SPI\.begin\([^;]+\);', '', c) # Reste von SPI entfernen
+              
               c = c.replace('#include <SD.h>', '#include <SD_MMC.h>\n#define SD SD_MMC')
               c = c.replace('#include <miniz.h>', '#include "miniz.h"')
               c = c.replace('#include <miniz_zip.h>', '#include "miniz_zip.h"')
@@ -101,16 +104,24 @@ jobs:
           # === 3. auth.h ===
           if os.path.exists("auth.h"):
               with open("auth.h", "r", encoding="utf-8", errors="ignore") as f: c = f.read()
+              c = re.sub(r'^/usr/bin/bash.*$', '', c, flags=re.MULTILINE)
               c = c.replace('String generateCsrfForSession(String token);', 'void generateCsrfForSession(String token);')
               c = c.replace('.fileTime()', '.getLastWrite()')
               prepend_auth = "void createDefaultUsersFile();\nbool createDirRecursive(String path);\nvoid generateCsrfForSession(String token);\nbool authenticateApiKey(WebServer &server, String &username, String &userLevel);\n"
               c = prepend_auth + c
               with open("auth.h", "w", encoding="utf-8") as f: f.write(c)
 
-          # === 4. Haupt-Sketch ===
+          # === 4. web_ui.h ===
+          if os.path.exists("web_ui.h"):
+              with open("web_ui.h", "r", encoding="utf-8", errors="ignore") as f: c = f.read()
+              c = re.sub(r'^/usr/bin/bash.*$', '', c, flags=re.MULTILINE)
+              c = c.strip() # Führende Leerzeichen entfernen
+              with open("web_ui.h", "w", encoding="utf-8") as f: f.write(c)
+
+          # === 5. Haupt-Sketch ===
           if os.path.exists("ESP32_File_Server.ino"):
               with open("ESP32_File_Server.ino", "r", encoding="utf-8", errors="ignore") as f: c = f.read()
-              c = re.sub(r'^/usr/bin/bash.*?\n', '', c, flags=re.MULTILINE)
+              c = re.sub(r'^/usr/bin/bash.*$', '', c, flags=re.MULTILINE)
               
               # Hardware & Basics
               c = c.replace('name.endsWith(".bak.tmp))', 'name.endsWith(".bak.tmp"))')
@@ -128,10 +139,15 @@ jobs:
               c = c.replace('int contentLen = webServer.client().contentLength();', 'int contentLen = webServer.client().available();')
               c = c.replace('int contentLen = webServer.contentLength();', 'int contentLen = webServer.client().available();')
               
+              # JSON Iterationen
+              c = c.replace('for(JsonObject u:doc["users"])', 'for(JsonObject u : doc["users"].as<JsonArray>())')
+              c = c.replace('for(JsonObject u:ex["users"])', 'for(JsonObject u : ex["users"].as<JsonArray>())')
+              
               # Void-Return Fixes
               c = re.sub(r'String\s+(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'String \1 = \2.readString(); \1.trim();', c)
+              c = re.sub(r'(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'\1 = \2.readString(); \1.trim();', c)
               c = re.sub(r'(\w+)\.toLowerCase\(\)\.indexOf\(([^)]+)\)', r'\1.toLowerCase(); \1.indexOf(\2)', c)
-              c = re.sub(r'(\w+)\.toLowerCase\(\)', r'\1.toLowerCase(); \1', c) # Catch-all just in case
+              c = re.sub(r'(\w+)\.toLowerCase\(\)', r'\1.toLowerCase(); \1', c)
               c = c.replace('lineContent.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");', 'lineContent.replace("&", "&amp;"); lineContent.replace("<", "&lt;"); lineContent.replace(">", "&gt;");')
               
               # Broken JSON/HTML Strings
@@ -146,9 +162,12 @@ jobs:
               c = re.sub(r'<div class="form-group"><label>([^<]+)</label><input type="(\w+)" name="(\w+)"', r'<div class=\\"form-group\\"><label>\1</label><input type=\\"\2\\" name=\\"\3\\"', c)
               c = c.replace('"<button type="submit" class="btn">', '"<button type=\\"submit\\" class=\\"btn\\">')
               
+              # Replace-Void Fix
+              c = c.replace('webServer.arg("path").replace(TRASH_FOLDER, "")', 'webServer.arg("path")') # Fallback falls replace verkettet wurde
+              
               # Missing Declarations
               missing_decls = "struct EndpointMetric;\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nvoid backupConfigFile(String filename);\nvoid handleBuildInfo();\nvoid handleQuickStats();\nvoid handleWearLevel();\nvoid handleBatchMkdir();\nvoid handleFileTouch();\nvoid handleSystemTasks();\nvoid handleCompressFile();\nvoid collectFilesReadOnly(String path, JsonArray &files, int &count, int maxCount);\n"
-              if 'void addNotification' not in c:
+              if 'struct EndpointMetric;' not in c:
                   c = c.replace('#include "web_ui.h"', '#include "web_ui.h"\n' + missing_decls)
               
               # Remove Duplicates
