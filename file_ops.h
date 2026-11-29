@@ -6,7 +6,7 @@
 #include <ArduinoJson.h>
 #include <functional>
 #include <functional>
-bool sdRetry(std::function<bool()> op, int maxRetries, int baseDelayMs);
+bool sdRetry(std::function<bool()> op, int maxRetries = 3, int baseDelayMs = 10);
 void broadcastLogEvent(String action, String path, String username);
 
 
@@ -692,26 +692,7 @@ int countDirs(String path) {
 
 // ============== COLLECT FILES RECURSIVELY ==============
 
-// ============== AUTO-CLEANUP TRASH ==============
-int autoCleanTrash(int maxAgeDays) {
-  if (!SD_MMC.exists(TRASH_FOLDER)) return 0;
-  unsigned long cutoff = millis() - ((unsigned long)maxAgeDays * 86400000UL);
-  int cleaned = 0;
-  File dir = SD_MMC.open(TRASH_FOLDER);
-  if (!dir || !dir.isDirectory()) return 0;
-  File file;
-  while (file = dir.openNextFile()) {
-    String fn = String(file.name());
-    if (file.isDirectory()) {
-      if (file.fileTime() < cutoff) { removeDir(fn); cleaned++; }
-    } else {
-      if (file.fileTime() < cutoff) { SD_MMC.remove(fn); cleaned++; }
-    }
-    file.close();
-  }
-  dir.close();
-  return cleaned;
-}
+
 
 // countFiles and countDirs already defined above (lines 610-637)
 
