@@ -5,10 +5,14 @@
 #include <WiFiClient.h>
 #include <ArduinoJson.h>
 #include <functional>
+#include <functional>
+bool sdRetry(std::function<bool()> op, int maxRetries, int baseDelayMs);
+void broadcastLogEvent(String action, String path, String username);
+
 
 bool initSDCard() {
   SPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI, SD_CS);
-  if (!SD_MMC.begin(SD_CS)) return false;
+  if (!SD_MMC.begin("/sdcard", true)) return false;
   uint8_t cardType = SD_MMC.cardType();
   if (cardType == CARD_NONE) return false;
   return true;
@@ -639,12 +643,12 @@ int autoCleanTrash(int maxAgeDays) {
     String fn = String(file.name());
     if (file.isDirectory()) {
       // Check if old
-      if (file.fileTime() < cutoff) {
+      if (file.getLastWrite() < cutoff) {
         removeDir(fn);
         cleaned++;
       }
     } else {
-      if (file.fileTime() < cutoff) {
+      if (file.getLastWrite() < cutoff) {
         SD_MMC.remove(fn);
         cleaned++;
       }
@@ -687,27 +691,6 @@ int countDirs(String path) {
 }
 
 // ============== COLLECT FILES RECURSIVELY ==============
-void collectFiles(String path, JsonArray &files) {
-  File dir = SD_MMC.open(path);
-  if (!dir || !dir.isDirectory()) return;
-  File file;
-  while (file = dir.openNextFile()) {
-    String fn = String(file.name());
-    int sl = fn.lastIndexOf('/');
-    String name = (sl >= 0) ? fn.substring(sl+1) : fn;
-    if (!file.isDirectory()) {
-      String p = path + (path.endsWith("/")?"":"/") + name;
-      JsonObject f = files.createNestedObject();
-      f["name"] = name;
-      f["path"] = p;
-      f["size"] = file.size();
-    } else {
-      collectFiles(fn, files);
-    }
-    file.close();
-  }
-  dir.close();
-}
 
 // ============== AUTO-CLEANUP TRASH ==============
 int autoCleanTrash(int maxAgeDays) {
