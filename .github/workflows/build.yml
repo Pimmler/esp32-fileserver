@@ -28,7 +28,7 @@ jobs:
           arduino-cli lib install "SimpleFTPServer"
           arduino-cli lib install "ArduinoJson"
 
-      - name: Fetch miniz (für ZIP)
+      - name: Fetch miniz
         run: |
           git clone --depth 1 https://github.com/richgel999/miniz.git /tmp/miniz
           cp /tmp/miniz/miniz.c /tmp/miniz/miniz.h \
@@ -43,116 +43,123 @@ jobs:
           #endif
           EOF
 
-      - name: Patch für T-Dongle-S3 (SD_MMC + Pins)
+      - name: Patch Source (Hardware & Syntax Fixes)
         run: |
           cd esp32-fileserver
           python3 << 'PYEOF'
           import re, os
 
-          def patch_file(path, replacements):
-              if not os.path.exists(path):
-                  print(f"WARN: {path} nicht gefunden")
-                  return
-              with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                  c = f.read()
-              # Bash-Müll entfernen falls vorhanden
-              c = re.sub(r'^/usr/bin/bash.*?\n', '', c, flags=re.MULTILINE)
-              for old, new in replacements:
-                  c = c.replace(old, new)
-              with open(path, "w", encoding="utf-8") as f:
-                  f.write(c)
-              print(f"Patched {path}")
+          def remove_duplicate_function(text, func_name):
+              matches = list(re.finditer(r'(?:void|int|bool|String|float)\s+' + func_name + r'\s*\([^)]*\)\s*\{', text))
+              if len(matches) > 1:
+                  for m in reversed(matches[1:]):
+                      start = m.start()
+                      brace_count = 0
+                      for i in range(start, len(text)):
+                          if text[i] == '{': brace_count += 1
+                          elif text[i] == '}':
+                              brace_count -= 1
+                              if brace_count == 0:
+                                  text = text[:start] + text[i+1:]
+                                  break
+              return text
 
           # === 1. config.h ===
-          patch_file("config.h", [
-              ('#define SD_CS 5\n#define SPI_MOSI 23\n#define SPI_MISO 19\n#define SPI_SCK 18',
-               '''// T-Dongle-S3 SDMMC Pins
-          #define SD_MMC_CLK  12
-          #define SD_MMC_CMD  16
-          #define SD_MMC_D0   14
-          #define SD_MMC_D1   17
-          #define SD_MMC_D2   21
-          #define SD_MMC_D3   18
-          // Dummy für Kompatibilität
-          #define SD_CS 5'''),
-          ])
+          if os.path.exists("config.h"):
+              with open("config.h", "r", encoding="utf-8", errors="ignore") as f: c = f.read()
+              c = c.replace('#define SD_CS 5\n#define SPI_MOSI 23\n#define SPI_MISO 19\n#define SPI_SCK 18', 
+                            '// T-Dongle-S3 SDMMC Pins\n#define SD_MMC_CLK  12\n#define SD_MMC_CMD  16\n#define SD_MMC_D0   14\n#define SD_MMC_D1   17\n#define SD_MMC_D2   21\n#define SD_MMC_D3   18\n#define SD_CS 5')
+              with open("config.h", "w", encoding="utf-8") as f: f.write(c)
 
-          # === 2. file_ops.h – initSDCard komplett ersetzen ===
-          with open("file_ops.h", "r", encoding="utf-8", errors="ignore") as f:
-              content = f.read()
-          content = re.sub(r'^/usr/bin/bash.*?\n', '', content, flags=re.MULTILINE)
+          # === 2. file_ops.h ===
+          if os.path.exists("file_ops.h"):
+              with open("file_ops.h", "r", encoding="utf-8", errors="ignore") as f: c = f.read()
+              c = re.sub(r'^/usr/bin/bash.*?\n', '', c, flags=re.MULTILINE)
+              new_init = '''bool initSDCard() {
+                SD_MMC.setPins(SD_MMC_CLK, SD_MMC_CMD, SD_MMC_D0, SD_MMC_D1, SD_MMC_D2, SD_MMC_D3);
+                if (!SD_MMC.begin("/sdcard", false)) {
+                  if (!SD_MMC.begin("/sdcard", true)) return false;
+                }
+                uint8_t cardType = SD_MMC.cardType();
+                if (cardType == CARD_NONE) return false;
+                return true;
+              }'''
+              c = re.sub(r'bool initSDCard\(\)\s*\{[^}]*SPI\.begin[^}]*return true;\s*\}', new_init, c, flags=re.DOTALL)
+              c = c.replace('#include <SD.h>', '#include <SD_MMC.h>\n#define SD SD_MMC')
+              c = c.replace('#include <miniz.h>', '#include "miniz.h"')
+              c = c.replace('#include <miniz_zip.h>', '#include "miniz_zip.h"')
+              c = c.replace('.fileTime()', '.getLastWrite()')
+              c = c.replace('sdRetry([&](){ return SD.rename(src, dst); }, 2)', 'sdRetry([&](){ return SD.rename(src, dst); }, 2, 10)')
+              c = c.replace('sdRetry([&](){ return SD.remove(src); }, 2)', 'sdRetry([&](){ return SD.remove(src); }, 2, 10)')
+              
+              prepend_ops = "void broadcastLogEvent(String action, String path, String username);\n#include <functional>\nbool sdRetry(std::function<bool()> op, int maxRetries, int baseDelayMs);\n"
+              c = prepend_ops + c
+              c = remove_duplicate_function(c, 'collectFiles')
+              c = remove_duplicate_function(c, 'autoCleanTrash')
+              with open("file_ops.h", "w", encoding="utf-8") as f: f.write(c)
 
-          # Alte initSDCard ersetzen
-          new_init = '''bool initSDCard() {
-            // T-Dongle-S3: SDMMC 4-Bit
-            SD_MMC.setPins(SD_MMC_CLK, SD_MMC_CMD, SD_MMC_D0, SD_MMC_D1, SD_MMC_D2, SD_MMC_D3);
-            if (!SD_MMC.begin("/sdcard", false)) {   // false = 4-Bit Mode
-              // Fallback 1-Bit
-              if (!SD_MMC.begin("/sdcard", true)) {
-                return false;
-              }
-            }
-            uint8_t cardType = SD_MMC.cardType();
-            if (cardType == CARD_NONE) return false;
-            return true;
-          }'''
+          # === 3. auth.h ===
+          if os.path.exists("auth.h"):
+              with open("auth.h", "r", encoding="utf-8", errors="ignore") as f: c = f.read()
+              c = c.replace('String generateCsrfForSession(String token);', 'void generateCsrfForSession(String token);')
+              c = c.replace('.fileTime()', '.getLastWrite()')
+              prepend_auth = "void createDefaultUsersFile();\nbool createDirRecursive(String path);\nvoid generateCsrfForSession(String token);\nbool authenticateApiKey(WebServer &server, String &username, String &userLevel);\n"
+              c = prepend_auth + c
+              with open("auth.h", "w", encoding="utf-8") as f: f.write(c)
 
-          content = re.sub(
-              r'bool initSDCard\(\)\s*\{[^}]*SPI\.begin[^}]*return true;\s*\}',
-              new_init,
-              content,
-              flags=re.DOTALL
-          )
+          # === 4. Haupt-Sketch ===
+          if os.path.exists("ESP32_File_Server.ino"):
+              with open("ESP32_File_Server.ino", "r", encoding="utf-8", errors="ignore") as f: c = f.read()
+              c = re.sub(r'^/usr/bin/bash.*?\n', '', c, flags=re.MULTILINE)
+              
+              # Hardware & Basics
+              c = c.replace('name.endsWith(".bak.tmp))', 'name.endsWith(".bak.tmp"))')
+              c = c.replace('#include <SD.h>', '#include <SD_MMC.h>\n#define SD SD_MMC')
+              c = c.replace('#include <miniz.h>', '#include "miniz.h"')
+              c = c.replace('#include <miniz_zip.h>', '#include "miniz_zip.h"')
+              c = c.replace('#include <zlib.h>', '// #include <zlib.h>')
+              c = c.replace('.fileTime()', '.getLastWrite()')
+              c = c.replace('SD.begin(SD_CS)', 'SD_MMC.begin("/sdcard", true)')
+              c = c.replace('SD_MMC.begin(SD_CS)', 'SD_MMC.begin("/sdcard", true)')
+              c = c.replace('min(100, (consecutiveErrors * 15) + min(40, totalErrors * 2))', 'min(100, (int)(consecutiveErrors * 15) + min(40, (int)(totalErrors * 2)))')
+              
+              # Loops & Length
+              c = re.sub(r'while\s*\(\s*(file|f)\s*=\s*(dir\.openNextFile\(\))\s*&&', r'while ((\1 = \2) &&', c)
+              c = c.replace('int contentLen = webServer.client().contentLength();', 'int contentLen = webServer.client().available();')
+              c = c.replace('int contentLen = webServer.contentLength();', 'int contentLen = webServer.client().available();')
+              
+              # Void-Return Fixes
+              c = re.sub(r'String\s+(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'String \1 = \2.readString(); \1.trim();', c)
+              c = re.sub(r'(\w+)\.toLowerCase\(\)\.indexOf\(([^)]+)\)', r'\1.toLowerCase(); \1.indexOf(\2)', c)
+              c = re.sub(r'(\w+)\.toLowerCase\(\)', r'\1.toLowerCase(); \1', c) # Catch-all just in case
+              c = c.replace('lineContent.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");', 'lineContent.replace("&", "&amp;"); lineContent.replace("<", "&lt;"); lineContent.replace(">", "&gt;");')
+              
+              # Broken JSON/HTML Strings
+              c = c.replace('"{"cleaned":"+String(cleaned)+"}"', '"{\\"cleaned\\":"+String(cleaned)+"}"')
+              c = c.replace('"{"ok":true}"', '"{\\"ok\\":true}"')
+              c = c.replace('"{"ok":true,"favorite":"+String(exists?"false":"true")+"}"', '"{\\"ok\\":true,\\"favorite\\":"+String(exists?"false":"true")+"}"')
+              c = c.replace('"{"notes":""+doc[path].as<String>()+""}"', '"{\\"notes\\":\\""+doc[path].as<String>()+"\\"}"')
+              c = c.replace('"<html><body style="font-family:system-ui;padding:40px;text-align:center">', '"<html><body style=\\"font-family:system-ui;padding:40px;text-align:center\\">')
+              c = c.replace('"<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1.0">', '"<!DOCTYPE html><html><head><meta name=\\"viewport\\" content=\\"width=device-width,initial-scale=1.0\\">')
+              c = c.replace('"<div class="card"><h1>📁 ESP32 File Server</h1><p class="sub">', '"<div class=\\"card\\"><h1>📁 ESP32 File Server</h1><p class=\\"sub\\">')
+              c = c.replace('"<form method="post" action="/api/complete-setup">', '"<form method=\\"post\\" action=\\"/api/complete-setup\\">')
+              c = re.sub(r'<div class="form-group"><label>([^<]+)</label><input type="(\w+)" name="(\w+)"', r'<div class=\\"form-group\\"><label>\1</label><input type=\\"\2\\" name=\\"\3\\"', c)
+              c = c.replace('"<button type="submit" class="btn">', '"<button type=\\"submit\\" class=\\"btn\\">')
+              
+              # Missing Declarations
+              missing_decls = "struct EndpointMetric;\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nvoid backupConfigFile(String filename);\nvoid handleBuildInfo();\nvoid handleQuickStats();\nvoid handleWearLevel();\nvoid handleBatchMkdir();\nvoid handleFileTouch();\nvoid handleSystemTasks();\nvoid handleCompressFile();\nvoid collectFilesReadOnly(String path, JsonArray &files, int &count, int maxCount);\n"
+              if 'void addNotification' not in c:
+                  c = c.replace('#include "web_ui.h"', '#include "web_ui.h"\n' + missing_decls)
+              
+              # Remove Duplicates
+              c = remove_duplicate_function(c, 'collectFiles')
+              c = remove_duplicate_function(c, 'autoCleanTrash')
+              c = remove_duplicate_function(c, 'detectFileTypeByContent')
 
-          # SD → SD_MMC global in file_ops
-          content = content.replace('#include <SD.h>', '#include <SD_MMC.h>\n#define SD SD_MMC')
-          content = content.replace('#include <miniz.h>', '#include "miniz.h"')
-          content = content.replace('#include <miniz_zip.h>', '#include "miniz_zip.h"')
-          content = content.replace('.fileTime()', '.getLastWrite()')
-
-          with open("file_ops.h", "w", encoding="utf-8") as f:
-              f.write(content)
-          print("Patched file_ops.h")
-
-          # === 3. Haupt-Sketch ===
-          with open("ESP32_File_Server.ino", "r", encoding="utf-8", errors="ignore") as f:
-              c = f.read()
-          c = re.sub(r'^/usr/bin/bash.*?\n', '', c, flags=re.MULTILINE)
-
-          # Includes umstellen
-          c = c.replace('#include <SD.h>', '#include <SD_MMC.h>\n#define SD SD_MMC')
-          c = c.replace('#include <miniz.h>', '#include "miniz.h"')
-          c = c.replace('#include <miniz_zip.h>', '#include "miniz_zip.h"')
-          c = c.replace('#include <zlib.h>', '// #include <zlib.h>')
-
-          # Häufige Syntax-/API-Probleme
-          c = c.replace('.fileTime()', '.getLastWrite()')
-          c = c.replace('SD.begin(SD_CS)', 'SD_MMC.begin("/sdcard", true)')
-          c = c.replace('SD_MMC.begin(SD_CS)', 'SD_MMC.begin("/sdcard", true)')
-
-          # while (file = dir.openNextFile())  →  while ((file = ...
-          c = re.sub(r'while\s*\(\s*(file|f)\s*=\s*(dir\.openNextFile\(\))\s*&&',
-                     r'while ((\1 = \2) &&', c)
-
-          # contentLength / readString().trim() etc.
-          c = c.replace('int contentLen = webServer.client().contentLength();',
-                        'int contentLen = webServer.client().available();')
-          c = c.replace('int contentLen = webServer.contentLength();',
-                        'int contentLen = webServer.client().available();')
-          c = re.sub(r'String\s+(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);',
-                     r'String \1 = \2.readString(); \1.trim();', c)
-
-          # min() Casts
-          c = c.replace('min(100, (consecutiveErrors * 15) + min(40, totalErrors * 2))',
-                        'min(100, (int)(consecutiveErrors * 15) + min(40, (int)(totalErrors * 2)))')
-
-          with open("ESP32_File_Server.ino", "w", encoding="utf-8") as f:
-              f.write(c)
-          print("Patched ESP32_File_Server.ino")
-
-          # Umbenennen damit Arduino-CLI happy ist
-          os.rename("ESP32_File_Server.ino", "esp32-fileserver.ino")
-          print("Done.")
+              with open("ESP32_File_Server.ino", "w", encoding="utf-8") as f: f.write(c)
+              os.rename("ESP32_File_Server.ino", "esp32-fileserver.ino")
+              
+          print("Erfolgreich gepatcht!")
           PYEOF
 
       - name: Build für T-Dongle-S3
