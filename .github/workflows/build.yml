@@ -156,12 +156,23 @@ jobs:
               c = c.replace('for(JsonObject u:doc["users"])', 'for(JsonObject u : doc["users"].as<JsonArray>())')
               c = c.replace('for(JsonObject u:ex["users"])', 'for(JsonObject u : ex["users"].as<JsonArray>())')
               
-              # Void-Return Fixes
+              # Void-Return Fixes (toLowerCase / trim)
               c = re.sub(r'String\s+(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'String \1 = \2.readString(); \1.trim();', c)
               c = re.sub(r'(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'\1 = \2.readString(); \1.trim();', c)
-              c = re.sub(r'(\w+)\.toLowerCase\(\)\.indexOf\(([^)]+)\)', r'\1.toLowerCase(); \1.indexOf(\2)', c)
-              c = re.sub(r'(\w+)\.toLowerCase\(\)', r'\1.toLowerCase(); \1', c)
+              
+              # Gezielte Korrektur der kaputten toLowerCase() Aufrufe
+              c = c.replace('if (name.toLowerCase(); name; name.indexOf(query) >= 0)', 'name.toLowerCase(); if (name.indexOf(query) >= 0)')
+              c = c.replace('if (line.indexOf(query) >= 0 || line.toLowerCase(); line; line.indexOf(query.toLowerCase(); query) >= 0)', 'line.toLowerCase(); if (line.indexOf(query) >= 0)')
+              
+              # WebServer path fix
+              c = c.replace('webServer.path()', 'webServer.arg("path")')
+              
+              # Ternary Operator toLowerCase fix
+              c = re.sub(r'String ext = \(dot >= 0\) \? name\.substring\(dot\+1\)\.toLowerCase\(\) : "";', 'String ext = ""; if (dot >= 0) { ext = name.substring(dot+1); ext.toLowerCase(); }', c)
+              
+              # Replace-Void Fix
               c = c.replace('lineContent.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");', 'lineContent.replace("&", "&amp;"); lineContent.replace("<", "&lt;"); lineContent.replace(">", "&gt;");')
+              c = c.replace('webServer.arg("path").replace(TRASH_FOLDER, "")', 'webServer.arg("path")')
               
               # Broken JSON/HTML Strings
               c = c.replace('"{"cleaned":"+String(cleaned)+"}"', '"{\\"cleaned\\":"+String(cleaned)+"}"')
@@ -175,18 +186,15 @@ jobs:
               c = re.sub(r'<div class="form-group"><label>([^<]+)</label><input type="(\w+)" name="(\w+)"', r'<div class=\\"form-group\\"><label>\1</label><input type=\\"\2\\" name=\\"\3\\"', c)
               c = c.replace('"<button type="submit" class="btn">', '"<button type=\\"submit\\" class=\\"btn\\">')
               
-              # Replace-Void Fix
-              c = c.replace('webServer.arg("path").replace(TRASH_FOLDER, "")', 'webServer.arg("path")')
-              
-              # Missing Declarations (Erweitert um die neuen Fehler)
-              missing_decls = "struct EndpointMetric;\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nvoid backupConfigFile(String filename);\nvoid handleBuildInfo();\nvoid handleQuickStats();\nvoid handleWearLevel();\nvoid handleBatchMkdir();\nvoid handleFileTouch();\nvoid handleSystemTasks();\nvoid handleCompressFile();\nvoid collectFilesReadOnly(String path, JsonArray &files, int &count, int maxCount);\nvoid handleCreateVersion();\nvoid handleDecompressFile();\nvoid handleUnzip();\nvoid handleTempCleanup();\nvoid handleConfigBackup();\n"
+              # Missing Declarations
+              missing_decls = "struct EndpointMetric;\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nvoid backupConfigFile(String filename);\nvoid handleBuildInfo();\nvoid handleQuickStats();\nvoid handleWearLevel();\nvoid handleBatchMkdir();\nvoid handleFileTouch();\nvoid handleSystemTasks();\nvoid handleCompressFile();\nvoid handleCreateVersion();\nvoid handleDecompressFile();\nvoid handleUnzip();\nvoid handleTempCleanup();\nvoid handleConfigBackup();\n"
               if 'struct EndpointMetric;' not in c:
                   c = c.replace('#include "web_ui.h"', '#include "web_ui.h"\n' + missing_decls)
               
               # Remove Duplicates
               c = remove_duplicate_function(c, 'collectFiles')
               c = remove_duplicate_function(c, 'autoCleanTrash')
-              c = remove_duplicate_function(c, 'detectFileTypeByContent')
+              c = remove_duplicate_function(c, 'detectFileTypeByContent') # Löscht die .ino Version, da file_ops.h zuerst geladen wird
 
               with open("ESP32_File_Server.ino", "w", encoding="utf-8") as f: f.write(c)
               os.rename("ESP32_File_Server.ino", "esp32-fileserver.ino")
