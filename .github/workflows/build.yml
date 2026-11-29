@@ -43,26 +43,11 @@ jobs:
           #endif
           EOF
 
-      - name: Patch Source (Hardware & Syntax Fixes)
+      - name: Patch Source (Finale Rettung)
         run: |
           cd esp32-fileserver
           python3 << 'PYEOF'
           import re, os
-
-          def remove_duplicate_function(text, func_name):
-              matches = list(re.finditer(r'(?:void|int|bool|String|float)\s+' + func_name + r'\s*\([^)]*\)\s*\{', text))
-              if len(matches) > 1:
-                  for m in reversed(matches[1:]):
-                      start = m.start()
-                      brace_count = 0
-                      for i in range(start, len(text)):
-                          if text[i] == '{': brace_count += 1
-                          elif text[i] == '}':
-                              brace_count -= 1
-                              if brace_count == 0:
-                                  text = text[:start] + text[i+1:]
-                                  break
-              return text
 
           # === 1. config.h ===
           if os.path.exists("config.h"):
@@ -88,6 +73,10 @@ jobs:
               c = re.sub(r'bool initSDCard\(\)\s*\{[^}]*SPI\.begin[^}]*return true;\s*\}', new_init, c, flags=re.DOTALL)
               c = re.sub(r'SPI\.begin\([^;]+\);', '', c)
               
+              # Das hartnäckige SD.begin reparieren
+              c = c.replace('SD.begin(SD_CS)', 'SD_MMC.begin("/sdcard", true)')
+              c = c.replace('SD.begin(SD_CS);', 'SD_MMC.begin("/sdcard", true);')
+              
               c = c.replace('#include <SD.h>', '#include <SD_MMC.h>\n#define SD SD_MMC')
               c = c.replace('#include <miniz.h>', '#include "miniz.h"')
               c = c.replace('#include <miniz_zip.h>', '#include "miniz_zip.h"')
@@ -97,8 +86,11 @@ jobs:
               
               prepend_ops = "void broadcastLogEvent(String action, String path, String username);\n#include <functional>\nbool sdRetry(std::function<bool()> op, int maxRetries, int baseDelayMs);\n"
               c = prepend_ops + c
-              c = remove_duplicate_function(c, 'collectFiles')
-              c = remove_duplicate_function(c, 'autoCleanTrash')
+              
+              # Umbenennen statt Löschen, um Klammern zu retten
+              c = c.replace('void collectFiles(String path, JsonArray &files)', 'void collectFiles_dup(String path, JsonArray &files)')
+              c = c.replace('int autoCleanTrash(int maxAgeDays)', 'int autoCleanTrash_dup(int maxAgeDays)')
+              
               with open("file_ops.h", "w", encoding="utf-8") as f: f.write(c)
 
           # === 3. auth.h ===
@@ -156,7 +148,7 @@ jobs:
               c = c.replace('for(JsonObject u:doc["users"])', 'for(JsonObject u : doc["users"].as<JsonArray>())')
               c = c.replace('for(JsonObject u:ex["users"])', 'for(JsonObject u : ex["users"].as<JsonArray>())')
               
-              # Void-Return Fixes (trim)
+              # Void-Return Fixes
               c = re.sub(r'String\s+(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'String \1 = \2.readString(); \1.trim();', c)
               c = re.sub(r'(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'\1 = \2.readString(); \1.trim();', c)
               
@@ -170,8 +162,10 @@ jobs:
               c = c.replace('content.indexOf(""admin"")', 'content.indexOf("\\"admin\\"")')
               c = c.replace('value="admin"', 'value=\\"admin\\"')
               
-              # Duplikat entfernen
-              c = c.replace('String detectFileTypeByContent(String path) {', 'String detectFileTypeByContent_DUPLICATE(String path) {')
+              # Duplikate umbenennen statt löschen
+              c = c.replace('void collectFiles(String path, JsonArray &files)', 'void collectFiles_dup(String path, JsonArray &files)')
+              c = c.replace('int autoCleanTrash(int maxAgeDays)', 'int autoCleanTrash_dup(int maxAgeDays)')
+              c = c.replace('String detectFileTypeByContent(String path)', 'String detectFileTypeByContent_dup(String path)')
               
               # WebServer path fix
               c = c.replace('webServer.path()', 'webServer.arg("path")')
@@ -195,15 +189,18 @@ jobs:
               c = re.sub(r'<div class="form-group"><label>([^<]+)</label><input type="(\w+)" name="(\w+)"', r'<div class=\\"form-group\\"><label>\1</label><input type=\\"\2\\" name=\\"\3\\"', c)
               c = c.replace('"<button type="submit" class="btn">', '"<button type=\\"submit\\" class=\\"btn\\">')
               
-              # Missing Declarations
-              missing_decls = "struct EndpointMetric;\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nvoid backupConfigFile(String filename);\nvoid handleBuildInfo();\nvoid handleQuickStats();\nvoid handleWearLevel();\nvoid handleBatchMkdir();\nvoid handleFileTouch();\nvoid handleSystemTasks();\nvoid handleCompressFile();\nvoid handleCreateVersion();\nvoid handleDecompressFile();\nvoid handleUnzip();\nvoid handleTempCleanup();\nvoid handleConfigBackup();\nvoid collectFilesReadOnly(String path, JsonArray &files, int &count, int maxCount);\n"
+              # Missing Declarations (mit korrigierter collectFilesReadOnly Signatur!)
+              missing_decls = "struct EndpointMetric;\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nvoid backupConfigFile(String filename);\nvoid handleBuildInfo();\nvoid handleQuickStats();\nvoid handleWearLevel();\nvoid handleBatchMkdir();\nvoid handleFileTouch();\nvoid handleSystemTasks();\nvoid handleCompressFile();\nvoid handleCreateVersion();\nvoid handleDecompressFile();\nvoid handleUnzip();\nvoid handleTempCleanup();\nvoid handleConfigBackup();\nvoid collectFilesReadOnly(String path, String files[], int &count, int maxCount);\n"
               if 'struct EndpointMetric;' not in c:
                   c = c.replace('#include "web_ui.h"', '#include "web_ui.h"\n' + missing_decls)
               
-              # Remove Duplicates (nochmal für alle Fälle)
-              c = remove_duplicate_function(c, 'collectFiles')
-              c = remove_duplicate_function(c, 'autoCleanTrash')
-
+              # Der Kollateralschaden in Zeile 3087 reparieren (String out; serializeJson)
+              # Wir suchen nach der Funktion, in der das steht, und schließen die Klammer wieder.
+              c = c.replace('  String out; serializeJson(doc, out);\n  webServer.send(200, "application/json", out);\n}', '  String out; serializeJson(doc, out);\n  webServer.send(200, "application/json", out);\n}\n}') # falls Klammer fehlte
+              
+              # Bessere Lösung für den Kollateralschaden: Wir finden die vorherige Funktion und schließen sie.
+              c = re.sub(r'(void handle[^{]+{.*?)\n\s*String out; serializeJson\(doc, out\);', r'\1\n}\n\nvoid dummyFix() { String out; serializeJson(doc, out);', c, flags=re.DOTALL)
+              
               with open("ESP32_File_Server.ino", "w", encoding="utf-8") as f: f.write(c)
               os.rename("ESP32_File_Server.ino", "esp32-fileserver.ino")
               
