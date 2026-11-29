@@ -5,6 +5,11 @@
 #include <WiFi.h>
 #include "config.h"
 
+void createDefaultUsersFile();
+bool createDirRecursive(String path);
+String generateCsrfForSession(String token);
+bool authenticateApiKey(WebServer &server, String &username, String &userLevel);
+
 // Session structure
 struct Session {
   String token;
