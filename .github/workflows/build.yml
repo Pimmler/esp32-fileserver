@@ -156,13 +156,16 @@ jobs:
               c = c.replace('for(JsonObject u:doc["users"])', 'for(JsonObject u : doc["users"].as<JsonArray>())')
               c = c.replace('for(JsonObject u:ex["users"])', 'for(JsonObject u : ex["users"].as<JsonArray>())')
               
-              # Void-Return Fixes (toLowerCase / trim)
+              # Void-Return Fixes (trim)
               c = re.sub(r'String\s+(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'String \1 = \2.readString(); \1.trim();', c)
               c = re.sub(r'(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'\1 = \2.readString(); \1.trim();', c)
               
-              # Gezielte Korrektur der kaputten toLowerCase() Aufrufe
-              c = c.replace('if (name.toLowerCase(); name; name.indexOf(query) >= 0)', 'name.toLowerCase(); if (name.indexOf(query) >= 0)')
-              c = c.replace('if (line.indexOf(query) >= 0 || line.toLowerCase(); line; line.indexOf(query.toLowerCase(); query) >= 0)', 'line.toLowerCase(); if (line.indexOf(query) >= 0)')
+              # Gezielte Korrektur der kaputten toLowerCase() Aufrufe (Die letzten 3 Fehler!)
+              c = c.replace('if (name.toLowerCase().indexOf(query) >= 0)', 'name.toLowerCase(); if (name.indexOf(query) >= 0)')
+              c = c.replace('if (line.indexOf(query) >= 0 || line.toLowerCase().indexOf(query.toLowerCase()) >= 0)', 'String lineLower = line; lineLower.toLowerCase(); String queryLower = query; queryLower.toLowerCase(); if (line.indexOf(query) >= 0 || lineLower.indexOf(queryLower) >= 0)')
+              
+              # Duplikat entfernen
+              c = c.replace('String detectFileTypeByContent(String path) {', 'String detectFileTypeByContent_DUPLICATE(String path) {')
               
               # WebServer path fix
               c = c.replace('webServer.path()', 'webServer.arg("path")')
@@ -191,10 +194,9 @@ jobs:
               if 'struct EndpointMetric;' not in c:
                   c = c.replace('#include "web_ui.h"', '#include "web_ui.h"\n' + missing_decls)
               
-              # Remove Duplicates
+              # Remove Duplicates (nochmal für alle Fälle)
               c = remove_duplicate_function(c, 'collectFiles')
               c = remove_duplicate_function(c, 'autoCleanTrash')
-              c = remove_duplicate_function(c, 'detectFileTypeByContent') # Löscht die .ino Version, da file_ops.h zuerst geladen wird
 
               with open("ESP32_File_Server.ino", "w", encoding="utf-8") as f: f.write(c)
               os.rename("ESP32_File_Server.ino", "esp32-fileserver.ino")
