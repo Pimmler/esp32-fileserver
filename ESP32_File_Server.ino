@@ -975,12 +975,12 @@ void checkWiFi() {
 void checkSD() {
   if (!sdOK) {
     // Try to reinit
-    if (SD_MMC.begin(SD_CS)) { sdOK = true; Serial.println("SD reconnected"); }
+    if (SD_MMC.begin("/sdcard", true)) { sdOK = true; Serial.println("SD reconnected"); }
   }
   // Periodic health check
   if (millis() - lastHealthCheck > healthCheckInterval) {
     lastHealthCheck = millis();
-    bool ok = SD_MMC.begin(SD_CS);
+    bool ok = SD_MMC.begin("/sdcard", true);
     // Write-protect detection: try creating a temporary test file
     if (ok) {
       File testFile = SD_MMC.open("/.wptest", FILE_WRITE);
@@ -1011,7 +1011,7 @@ void checkSD() {
       totalErrors++;
       if (firstErrorTime == 0) firstErrorTime = millis();
       // Risk increases with consecutive errors and total error history
-      failureRisk = min(100, (consecutiveErrors * 15) + min(40, totalErrors * 2));
+      failureRisk = min(100, (int)(consecutiveErrors * 15) + min(40, (int)(totalErrors * 2)));
       sdOK = (consecutiveErrors < 3); // Only mark failed after 3 consecutive misses
       Serial.println("SD health check FAILED (risk: " + String(failureRisk) + "%)");
       // Critical: if risk hits 100%, log and attempt graceful restart
@@ -1119,7 +1119,7 @@ void checkSD() {
               if (vdir && vdir.isDirectory()) {
                 File vf;
                 while (vf = vdir.openNextFile()) {
-                  if (!vf.isDirectory() && vf.fileTime() < cutoff) {
+                  if (!vf.isDirectory() && vf.getLastWrite() < cutoff) {
                     String vfp = String(vf.name());
                     vf.close();
                     SD_MMC.remove(vfp);
@@ -1490,7 +1490,7 @@ void handleListFiles() {
     entries[count].path = path + (path.endsWith("/")?"":"/") + name + (isD?"/":"");
     entries[count].isDir = isD;
     entries[count].size = isD ? 0 : file.size();
-    entries[count].mtime = file.fileTime();
+    entries[count].mtime = file.getLastWrite();
     count++;
     file.close();
   }
@@ -1598,7 +1598,7 @@ void handleFileInfo() {
   // Include download count and read-only flag from access metadata
   doc["downloads"] = getFileDownloads(path);
   doc["readonly"] = isFileReadOnly(path);
-  unsigned long fmtime = f.fileTime();
+  unsigned long fmtime = f.getLastWrite();
   // Compute CRC32 hash for files (skip dirs for speed)
   if (!f.isDirectory()) {
     f.close();
@@ -1638,7 +1638,7 @@ void handleDownload() {
   }
   // ETag based on file size + modification time for caching
   unsigned long fsize = f.size();
-  unsigned long fmtime = f.fileTime();
+  unsigned long fmtime = f.getLastWrite();
   String etag = "\"" + String(fsize) + "-" + String(fmtime) + "\"";
   webServer.sendHeader("ETag", etag);
   webServer.sendHeader("Cache-Control", "public, max-age=300");
