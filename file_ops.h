@@ -105,8 +105,8 @@ bool moveFile(String src, String dst) {
 // ============== GZIP COMPRESSION ==============
 // True gzip compression using miniz deflate for ESP32
 // Compresses text-based files on-the-fly during download
-#include <miniz.h>
-#include <miniz_zip.h>
+#include "miniz.h"
+#include "miniz_zip.h"
 
 // ============== UPLOAD QUARANTINE ==============
 // Block dangerous file types from being uploaded to protect the ESP32
