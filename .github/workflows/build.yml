@@ -160,9 +160,15 @@ jobs:
               c = re.sub(r'String\s+(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'String \1 = \2.readString(); \1.trim();', c)
               c = re.sub(r'(\w+)\s*=\s*(\w+)\.readString\(\)\.trim\(\);', r'\1 = \2.readString(); \1.trim();', c)
               
-              # Gezielte Korrektur der kaputten toLowerCase() Aufrufe (Die letzten 3 Fehler!)
+              # Gezielte Korrektur der kaputten toLowerCase() Aufrufe
               c = c.replace('if (name.toLowerCase().indexOf(query) >= 0)', 'name.toLowerCase(); if (name.indexOf(query) >= 0)')
               c = c.replace('if (line.indexOf(query) >= 0 || line.toLowerCase().indexOf(query.toLowerCase()) >= 0)', 'String lineLower = line; lineLower.toLowerCase(); String queryLower = query; queryLower.toLowerCase(); if (line.indexOf(query) >= 0 || lineLower.indexOf(queryLower) >= 0)')
+              
+              # Weitere gezielte Fixes
+              c = c.replace('searchRecursive("/", query.toLowerCase(), results, found);', 'String queryLower = query; queryLower.toLowerCase(); searchRecursive("/", queryLower, results, found);')
+              c = c.replace('newName.replace(nPos, fmt.length(), numStr);', 'newName = newName.substring(0, nPos) + numStr + newName.substring(nPos + fmt.length());')
+              c = c.replace('content.indexOf(""admin"")', 'content.indexOf("\\"admin\\"")')
+              c = c.replace('value="admin"', 'value=\\"admin\\"')
               
               # Duplikat entfernen
               c = c.replace('String detectFileTypeByContent(String path) {', 'String detectFileTypeByContent_DUPLICATE(String path) {')
@@ -190,7 +196,7 @@ jobs:
               c = c.replace('"<button type="submit" class="btn">', '"<button type=\\"submit\\" class=\\"btn\\">')
               
               # Missing Declarations
-              missing_decls = "struct EndpointMetric;\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nvoid backupConfigFile(String filename);\nvoid handleBuildInfo();\nvoid handleQuickStats();\nvoid handleWearLevel();\nvoid handleBatchMkdir();\nvoid handleFileTouch();\nvoid handleSystemTasks();\nvoid handleCompressFile();\nvoid handleCreateVersion();\nvoid handleDecompressFile();\nvoid handleUnzip();\nvoid handleTempCleanup();\nvoid handleConfigBackup();\n"
+              missing_decls = "struct EndpointMetric;\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nvoid backupConfigFile(String filename);\nvoid handleBuildInfo();\nvoid handleQuickStats();\nvoid handleWearLevel();\nvoid handleBatchMkdir();\nvoid handleFileTouch();\nvoid handleSystemTasks();\nvoid handleCompressFile();\nvoid handleCreateVersion();\nvoid handleDecompressFile();\nvoid handleUnzip();\nvoid handleTempCleanup();\nvoid handleConfigBackup();\nvoid collectFilesReadOnly(String path, JsonArray &files, int &count, int maxCount);\n"
               if 'struct EndpointMetric;' not in c:
                   c = c.replace('#include "web_ui.h"', '#include "web_ui.h"\n' + missing_decls)
               
