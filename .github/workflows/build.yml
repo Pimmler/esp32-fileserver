@@ -40,47 +40,75 @@ jobs:
           echo "#define MINIZ_EXPORT" >> esp32-fileserver/miniz_export.h
           echo "#endif" >> esp32-fileserver/miniz_export.h
 
-      - name: Auto-Patch Source for T-Dongle
+      - name: Auto-Patch Source
         run: |
           cd esp32-fileserver
-          python3 -c "
+          cat << 'PYEOF' > fix.py
           import re, os
-          files = ['ESP32_File_Server.ino', 'auth.h', 'file_ops.h', 'web_ui.h', 'config.h']
-          for file in files:
-              if not os.path.exists(file): continue
-              with open(file, 'r', encoding='utf-8', errors='ignore') as f: c = f.read()
+
+          def remove_second_function(text, func_name):
+              matches = list(re.finditer(r'void\s+' + func_name + r'\s*\([^)]*\)\s*\{', text))
+              if len(matches) > 1:
+                  start = matches[1].start()
+                  brace_count = 0
+                  for i in range(start, len(text)):
+                      if text[i] == '{': brace_count += 1
+                      elif text[i] == '}':
+                          brace_count -= 1
+                          if brace_count == 0:
+                              return text[:start] + text[i+1:]
+              return text
+
+          def fix_file(filename, replacements, prepend=""):
+              if not os.path.exists(filename): return
+              with open(filename, 'r', encoding='utf-8', errors='ignore') as f: c = f.read()
               c = re.sub(r'^/usr/bin/bash.*?\n', '', c, flags=re.MULTILINE)
-              c = c.replace('#include <SD.h>', '#include <SD_MMC.h>')
-              c = c.replace('#include <miniz.h>', '#include \"miniz.h\"')
-              c = c.replace('#include <miniz_zip.h>', '#include \"miniz_zip.h\"')
-              c = c.replace('#include <zlib.h>', '// #include <zlib.h>')
-              c = c.replace('SD_MMC.begin(SD_CS)', 'SD_MMC.begin(\"/sdcard\", true)')
-              c = c.replace('SD.begin(SD_CS)', 'SD_MMC.begin(\"/sdcard\", true)')
-              c = c.replace('.fileTime()', '.getLastWrite()')
-              c = c.replace('storedCrc = cf.readString().trim();', 'String temp = cf.readString(); temp.trim(); storedCrc = temp;')
-              c = c.replace('String storedCrc = cf.readString().trim();', 'String tempCrc = cf.readString(); tempCrc.trim(); String storedCrc = tempCrc;')
-              c = c.replace('min(100, (consecutiveErrors * 15) + min(40, totalErrors * 2))', 'min(100, (int)(consecutiveErrors * 15) + min(40, (int)(totalErrors * 2)))')
-              c = c.replace('while (file = dir.openNextFile() && count < 200)', 'while ((file = dir.openNextFile()) && count < 200)')
-              c = c.replace('String generateCsrfForSession(String token);', 'void generateCsrfForSession(String token);')
-              c = c.replace('bool sdRetry(std::function<bool()> op, int maxRetries, int baseDelayMs);', 'bool sdRetry(std::function<bool()> op, int maxRetries = 3, int baseDelayMs = 10);')
-              with open(file, 'w', encoding='utf-8') as f: f.write(c)
+              for old, new in replacements.items(): c = c.replace(old, new)
+              if prepend: c = prepend + c
+              with open(filename, 'w', encoding='utf-8') as f: f.write(c)
 
-          with open('ESP32_File_Server.ino', 'r') as f: c = f.read()
-          if '#define SD SD_MMC' not in c:
-              c = c.replace('#include <SD_MMC.h>', '#include <SD_MMC.h>\n#define SD SD_MMC')
-          if 'void addNotification' not in c:
-              c = c.replace('#include \"web_ui.h\"', '#include \"web_ui.h\"\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nvoid broadcastLogEvent(String action, String path, String username);')
-          with open('ESP32_File_Server.ino', 'w') as f: f.write(c)
+          # 1. Fix ESP32_File_Server.ino
+          fix_file('ESP32_File_Server.ino', {
+              'name.endsWith(".bak.tmp))': 'name.endsWith(".bak.tmp"))',
+              '#include <SD.h>': '#include <SD_MMC.h>\n#define SD SD_MMC',
+              '#include <miniz.h>': '#include "miniz.h"',
+              '#include <miniz_zip.h>': '#include "miniz_zip.h"',
+              '#include <zlib.h>': '// #include <zlib.h>',
+              'SD_MMC.begin(SD_CS)': 'SD_MMC.begin("/sdcard", true)',
+              'SD.begin(SD_CS)': 'SD_MMC.begin("/sdcard", true)',
+              '.fileTime()': '.getLastWrite()',
+              'min(100, (consecutiveErrors * 15) + min(40, totalErrors * 2))': 'min(100, (int)(consecutiveErrors * 15) + min(40, (int)(totalErrors * 2)))',
+              'while (file = dir.openNextFile() && count < 200)': 'while ((file = dir.openNextFile()) && count < 200)',
+              'storedCrc = cf.readString().trim();': 'String temp = cf.readString(); temp.trim(); storedCrc = temp;',
+              'String storedCrc = cf.readString().trim();': 'String tempCrc = cf.readString(); tempCrc.trim(); String storedCrc = tempCrc;',
+              '#include "web_ui.h"': '#include "web_ui.h"\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);'
+          })
 
+          # 2. Fix auth.h
+          fix_file('auth.h', {
+              'String generateCsrfForSession(String token);': 'void generateCsrfForSession(String token);',
+              '.fileTime()': '.getLastWrite()'
+          }, "void createDefaultUsersFile();\nbool createDirRecursive(String path);\nvoid generateCsrfForSession(String token);\nbool authenticateApiKey(WebServer &server, String &username, String &userLevel);\n")
+
+          # 3. Fix file_ops.h
+          fix_file('file_ops.h', {
+              '#include <miniz.h>': '#include "miniz.h"',
+              '#include <miniz_zip.h>': '#include "miniz_zip.h"',
+              '.fileTime()': '.getLastWrite()',
+              'SD_MMC.begin(SD_CS)': 'SD_MMC.begin("/sdcard", true)',
+              'SD.begin(SD_CS)': 'SD_MMC.begin("/sdcard", true)'
+          }, "#include <functional>\nbool sdRetry(std::function<bool()> op, int maxRetries = 3, int baseDelayMs = 10);\nvoid broadcastLogEvent(String action, String path, String username);\n")
+          
           with open('file_ops.h', 'r') as f: c = f.read()
-          parts = c.split('int autoCleanTrash(int maxAgeDays) {')
-          if len(parts) > 2:
-              c = parts[0] + 'int autoCleanTrash(int maxAgeDays) {' + parts[1] + parts[2].split('}', 1)[1]
+          c = remove_second_function(c, 'collectFiles')
           with open('file_ops.h', 'w') as f: f.write(c)
-          "
-          # Jetzt benennen wir die Hauptdatei passend zum Ordner um
+          
+          # 4. Fix web_ui.h
+          fix_file('web_ui.h', {})
+          PYEOF
+          python3 fix.py
           mv ESP32_File_Server.ino esp32-fileserver.ino
-
+          
       - name: Build Sketch
         run: |
           arduino-cli compile --fqbn esp32:esp32:esp32s3:PartitionScheme=app3M_fat9M_16MB,FlashSize=16M,PSRAM=disabled --output-dir esp32-fileserver/build esp32-fileserver
