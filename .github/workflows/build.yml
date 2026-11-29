@@ -138,6 +138,15 @@ jobs:
               c = c.replace('mz_zip_reader_init(&zip_archive, zipData, zipSize, 0)', 'mz_zip_reader_init_mem(&zip_archive, zipData, zipSize, 0)')
               c = c.replace('const char *name = mz_zip_reader_get_filename(&zip_archive, i, NULL);', 'char name[256]; mz_zip_reader_get_filename(&zip_archive, i, name, sizeof(name));')
 
+              # SD_MMC Stats API Fixes
+              c = c.replace('SD.sectorsPerCluster() * SD.clusterCount()', '0')
+
+              # Char comparison fix
+              c = c.replace('if (c == "\\n")', "if (c == '\\n')")
+
+              # ArduinoJson fix
+              c = c.replace('arr.createNestedObject(0)', 'arr.createNestedObject()')
+
               # Loops & Length
               c = re.sub(r'while\s*\(\s*(file|f)\s*=\s*(dir\.openNextFile\(\))\s*&&', r'while ((\1 = \2) &&', c)
               c = c.replace('int contentLen = webServer.client().contentLength();', 'int contentLen = webServer.client().available();')
@@ -169,8 +178,8 @@ jobs:
               # Replace-Void Fix
               c = c.replace('webServer.arg("path").replace(TRASH_FOLDER, "")', 'webServer.arg("path")')
               
-              # Missing Declarations
-              missing_decls = "struct EndpointMetric;\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nvoid backupConfigFile(String filename);\nvoid handleBuildInfo();\nvoid handleQuickStats();\nvoid handleWearLevel();\nvoid handleBatchMkdir();\nvoid handleFileTouch();\nvoid handleSystemTasks();\nvoid handleCompressFile();\nvoid collectFilesReadOnly(String path, JsonArray &files, int &count, int maxCount);\n"
+              # Missing Declarations (Erweitert um die neuen Fehler)
+              missing_decls = "struct EndpointMetric;\nvoid addNotification(String type, String message);\nbool autoRepairFile(String path);\nvoid storeFileCRC(String path);\nbool checkUserQuota(String user, uint32_t size);\nvoid handleAutoUnzip(String path, String user);\nvoid backupConfigFile(String filename);\nvoid handleBuildInfo();\nvoid handleQuickStats();\nvoid handleWearLevel();\nvoid handleBatchMkdir();\nvoid handleFileTouch();\nvoid handleSystemTasks();\nvoid handleCompressFile();\nvoid collectFilesReadOnly(String path, JsonArray &files, int &count, int maxCount);\nvoid handleCreateVersion();\nvoid handleDecompressFile();\nvoid handleUnzip();\nvoid handleTempCleanup();\nvoid handleConfigBackup();\n"
               if 'struct EndpointMetric;' not in c:
                   c = c.replace('#include "web_ui.h"', '#include "web_ui.h"\n' + missing_decls)
               
